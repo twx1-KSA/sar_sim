@@ -365,18 +365,22 @@ def main():
         return
 
     items = build_items(wps, geo, args.speed, accept_radius=3.0)
+    # PX4 SITL keeps the last mission between runs. If the new one is identical to a mission that
+    # already finished, PX4 keeps it "finished": arming then jumps to the last item and disarms.
+    # So: Hold first, upload, arm in mission mode, and start the mission explicitly from item 0.
+    vehicle.command(MAV.MAV_CMD_DO_SET_MODE, MAV.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 4, 3)
     print(f"uploading {len(items)} mission items ...")
     if not vehicle.upload(items):
         sys.exit("upload failed")
     print("mission accepted by PX4")
 
-    # AUTO.MISSION, then arm: PX4 starts the mission on arming.
     res = vehicle.command(MAV.MAV_CMD_DO_SET_MODE, MAV.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 4, 4)
     if res != MAV.MAV_RESULT_ACCEPTED:
         sys.exit(f"could not switch to mission mode (result {res})")
     res = vehicle.command(MAV.MAV_CMD_COMPONENT_ARM_DISARM, 1)
     if res != MAV.MAV_RESULT_ACCEPTED:
         sys.exit(f"arming rejected (result {res}); see PX4 messages above")
+    vehicle.command(MAV.MAV_CMD_MISSION_START, 0, len(items) - 1)
     print("armed, mission started")
 
     log_path = os.path.join(out_dir, f"flight_{tag}_{time.strftime('%Y%m%d_%H%M%S')}.csv")
@@ -410,8 +414,13 @@ def main():
             break
     log.close()
     if current < len(items) - 1:
-        print(f"MISSION ENDED EARLY: drone disarmed at mission item {current}/{len(items) - 1} "
-              f"(failsafe or manual mode change), at E {e:.0f} N {n:.0f}")
+        if math.hypot(e - home_en[0], n - home_en[1]) < 5.0:
+            # The coordinator replaced the mission with a route home (person found: search over).
+            print(f"MISSION ENDED: recalled home by the coordinator, landed on the pad "
+                  f"(search stopped at mission item {current}/{len(items) - 1})")
+        else:
+            print(f"MISSION ENDED EARLY: drone disarmed at mission item {current}/{len(items) - 1} "
+                  f"(failsafe or manual mode change), at E {e:.0f} N {n:.0f}")
     print(f"mission ended after {(time.time() - t0) / 60:.1f} min; lowest clearance during search "
           f"{min_agl:.1f} m at E {min_agl_where[0]:.0f} N {min_agl_where[1]:.0f}" if min_agl_where else
           "mission ended")

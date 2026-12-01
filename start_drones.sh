@@ -5,16 +5,17 @@
 #   ~/sar_sim/start_drones.sh 0 1        # only the two search drones
 #   GUI=1 ~/sar_sim/start_drones.sh      # also open the Gazebo window
 #
-# Drone roles and pads (world x east, y north, z up):
-#   0  search drone, west half    terrain pad      -55,-20
-#   1  search drone, east half    terrain pad       62, 22
-#   2  backup drone               blue platform      3,-13
-#   3  confirmation drone         orange platform    4, 12
+# Drone roles and pads (world x east, y north, z up). All four take off from the launch site in
+# the area centre: 3 x 3 m pads 8 m apart (see launch_pad_N in gz/worlds/sar_mountain.sdf):
+#   0  search drone, west half    blue pad     -4,-4
+#   1  search drone, east half    red pad       4,-4
+#   2  backup drone               green pad    -4, 4
+#   3  confirmation drone         orange pad    4, 4
 # Logs: ~/sar_sim/logs/px4_<N>.log.  Stop everything with:  ~/sar_sim/stop_all.sh
 
 set -e
 DRONES=("$@"); [ ${#DRONES[@]} -eq 0 ] && DRONES=(0 1 2 3)
-declare -A POSE=( [0]="-55,-20,32" [1]="62,22,38.4" [2]="3,-13,24.7" [3]="4,12,29.7" )
+declare -A POSE=( [0]="-4,-4,24.18" [1]="4,-4,26.45" [2]="-4,4,28.55" [3]="4,4,29.37" )
 PX4_DIR=${PX4_DIR:-$HOME/PX4-Autopilot}
 LOG_DIR=$HOME/sar_sim/logs
 mkdir -p "$LOG_DIR"

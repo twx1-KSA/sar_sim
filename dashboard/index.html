@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAR Live Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e6e9ee; --muted: #8c96a3;
+    --ok: #3ccf7a; --warn: #f2b33d; --bad: #ff5468;
+    --d0: #4c9bff; --d1: #ff5d5d; --d2: #3ccf7a; --d3: #ffa53d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+           border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px;
+          background: var(--panel); border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  #clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.1fr); gap: 16px; padding: 16px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  #mapwrap { position: relative; width: 100%; aspect-ratio: 1; }
+  #map { width: 100%; height: 100%; border-radius: 6px; display: block; cursor: crosshair; }
+  #cursor { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.65); padding: 4px 8px;
+            border-radius: 5px; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } }
+  .card { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px; padding: 10px; }
+  .card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .card .name { font-weight: 650; }
+  .card .role { color: var(--muted); font-size: 12px; }
+  .card .state { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: #222831; color: var(--muted); white-space: nowrap; }
+  .card .state.fly { background: rgba(60,207,122,.15); color: var(--ok); }
+  .card .state.stale { background: rgba(255,84,104,.15); color: var(--bad); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 8px;
+        font-variant-numeric: tabular-nums; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv b { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .status { padding: 1px 8px; border-radius: 99px; font-size: 12px; }
+  .s-unconfirmed, .s-confirming { background: rgba(242,179,61,.15); color: var(--warn); }
+  .s-confirmed { background: rgba(60,207,122,.15); color: var(--ok); }
+  .s-not_found { background: rgba(255,84,104,.15); color: var(--bad); }
+  .s-thermal_only { background: rgba(159,196,255,.15); color: #9fc4ff; }
+  .yolo { display: inline-block; margin-top: 3px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .yolo.hit { color: var(--ok); }
+  #events { max-height: 260px; overflow: auto; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  #events div { padding: 4px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
+  #events .t { color: var(--muted); }
+  #events .fleet { color: #9fc4ff; } #events .detection { color: #ff8f9c; } #events .target { color: var(--warn); }
+  .empty { color: var(--muted); font-size: 13px; }
+  .moments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 560px) { .moments { grid-template-columns: 1fr; } }
+  .moment { border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-width: 0; }
+  .moment img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 5px; display: block; background: #000; }
+  .moment.thermal img { image-rendering: pixelated; }
+  .moment .mt { font-size: 12.5px; font-weight: 600; margin-top: 6px; }
+  .moment .ms { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .moment.detection { border-color: #ff5468; } .moment.confirm { border-color: var(--warn); } .moment.closeup { border-color: var(--ok); }
+  .confirm-row { margin-bottom: 12px; }
+  .confirm-row:last-child { margin-bottom: 0; }
+  .confirm-row .ch { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .confirm-row .ph { border-style: dashed; color: var(--muted); font-size: 12px; display: flex; align-items: center;
+                     justify-content: center; aspect-ratio: 4 / 3; border-radius: 5px; background: rgba(0,0,0,.25); }
+  .moment.fresh { animation: flash 1.2s ease-out 3; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 3px rgba(255,225,77,.9); } 100% { box-shadow: 0 0 0 0 rgba(255,225,77,0); } }
+  #banner { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px;
+            font-weight: 700; font-size: 15px; background: rgba(255,84,104,.92); color: #fff; display: none;
+            box-shadow: 0 4px 18px rgba(0,0,0,.5); white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
+  #banner.ok { background: rgba(60,207,122,.92); color: #04210f; }
+  button { background: #222831; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+           padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SAR Live Dashboard</h1>
+  <span class="pill"><span class="dot" id="dot-link"></span>stream</span>
+  <span class="pill"><span class="dot" id="dot-gz"></span>Gazebo positions</span>
+  <span class="pill"><span class="dot" id="dot-ros"></span>ROS events</span>
+  <span class="pill" id="run">run –</span>
+  <span id="clock"></span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Map <span style="float:right;text-transform:none;letter-spacing:0">
+      <button id="zoom">Zoom: search area</button> <button id="clear">Clear trails</button></span></h2>
+    <div id="mapwrap"><canvas id="map"></canvas><div id="banner"></div><div id="cursor">move over the map</div></div>
+    <div class="legend">
+      <span>● drone (arrow = heading)</span><span>○ hidden person (sim truth)</span>
+      <span style="color:#ff5468">✕ detected</span><span style="color:#ffe14d">★ confirmed</span>
+      <span>■ launch pads (centre)</span><span>dashed: 120 m / 250 m search areas</span>
+    </div>
+  </section>
+  <section class="right">
+    <div class="panel"><h2>Confirmation photos: 1 thermal + 2 RGB</h2><div id="confirms" class="empty">the confirmation drone has not reached anyone yet…</div></div>
+    <div class="panel"><h2>Key moments (live)</h2><div id="moments" class="empty">waiting for a search drone to detect body heat…</div></div>
+    <div class="panel"><h2>Drones: live coordinates</h2><div class="cards" id="cards"></div></div>
+    <div class="panel"><h2>Targets (people found)</h2><div id="targets" class="empty">none yet</div></div>
+    <div class="panel"><h2>Events</h2><div id="events" class="empty">waiting for events…</div></div>
+  </section>
+</main>
+<script>
+const COLORS = ["#4c9bff", "#ff5d5d", "#3ccf7a", "#ffa53d"];
+const PADS = {0: [-4, -4], 1: [4, -4], 2: [-4, 4], 3: [4, 4]};   // centre launch site
+const canvas = document.getElementById("map"), ctx = canvas.getContext("2d");
+const terrain = new Image(); terrain.src = "/terrain.png";
+let state = null, geo = null, trails = {}, view = 250, lastEventKey = "", runId = null;
+let momentsKey = "", bannerTimer = null, confirmsKey = "";
+// Key moments are revealed one at a time, each shown for at least MOMENT_MS before the next one,
+// so a burst of events (heat detection, confirmation, two RGB photos) does not flash past.
+const MOMENT_MS = 8000;
+let shownTs = [], queuedTs = [], lastReveal = 0, revealTimer = null;
+
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); draw();
+}
+const size = () => canvas.getBoundingClientRect().width;
+const toPx = (e, n) => { const s = size(); return [(e + view) / (2 * view) * s, (view - n) / (2 * view) * s]; };
+const toWorld = (x, y) => { const s = size(); return [x / s * 2 * view - view, view - y / s * 2 * view]; };
+
+function star(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
+  }
+  ctx.closePath();
+}
+
+function draw() {
+  const s = size(); if (!s) return;
+  ctx.clearRect(0, 0, s, s);
+  // terrain: full image covers -250..250 m; crop to the current view
+  if (terrain.complete && terrain.naturalWidth) {
+    const W = terrain.naturalWidth, f = view / 250, o = (1 - f) / 2 * W;
+    ctx.drawImage(terrain, o, o, W * f, W * f, 0, 0, s, s);
+  } else { ctx.fillStyle = "#1d2229"; ctx.fillRect(0, 0, s, s); }
+  // grid every 50 m
+  ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = 1; ctx.fillStyle = "rgba(255,255,255,.55)";
+  ctx.font = "10px system-ui";
+  for (let v = -250; v <= 250; v += 50) {
+    if (Math.abs(v) > view) continue;
+    const [x] = toPx(v, 0), [, y] = toPx(0, v);
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, s); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke();
+    if (v) { ctx.fillText(`${v}`, x + 2, s - 4); ctx.fillText(`${v}`, 3, y - 2); }
+  }
+  // search areas
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = "rgba(255,255,255,.7)";
+  for (const r of [120, 250]) {
+    const [cx, cy] = toPx(0, 0); ctx.beginPath(); ctx.arc(cx, cy, r / (2 * view) * s, 0, 2 * Math.PI); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.fillText("N", s / 2 - 4, 14);
+  // pads
+  for (const [d, [e, n]] of Object.entries(PADS)) {
+    const [x, y] = toPx(e, n), w = 8 / (2 * view) * s + 3;
+    ctx.fillStyle = COLORS[d]; ctx.globalAlpha = .75; ctx.fillRect(x - w / 2, y - w / 2, w, w); ctx.globalAlpha = 1;
+  }
+  if (!state) return;
+  // hidden people (ground truth)
+  for (const p of state.people) {
+    const [x, y] = toPx(p.east, p.north);
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 2 * Math.PI); ctx.stroke();
+  }
+  // targets
+  for (const t of state.targets) {
+    if (t.east == null) continue;
+    const [x, y] = toPx(t.east, t.north);
+    if (t.status === "confirmed") {
+      ctx.fillStyle = "#ffe14d"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1; star(x, y, 11); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.strokeStyle = "#ff5468"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke();
+    }
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px system-ui"; ctx.fillText(t.id, x + 12, y - 8);
+  }
+  // trails
+  for (const [d, pts] of Object.entries(trails)) {
+    if (pts.length < 2) continue;
+    ctx.strokeStyle = COLORS[d] || "#fff"; ctx.lineWidth = 2; ctx.globalAlpha = .85; ctx.beginPath();
+    pts.forEach(([e, n], i) => { const [x, y] = toPx(e, n); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // drones
+  for (const d of state.drones) {
+    const [x, y] = toPx(d.east, d.north), c = COLORS[d.id] || "#fff";
+    if (d.heading != null && d.speed > 0.5) {
+      const a = d.heading * Math.PI / 180, L = 18;
+      ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.lineTo(x + L * Math.sin(a), y - L * Math.cos(a)); ctx.stroke();
+    }
+    ctx.fillStyle = c; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 10px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(d.id, x, y + .5); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
+}
+
+const fmt = (v, n = 1) => v == null ? "–" : Number(v).toFixed(n);
+const hhmmss = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function render() {
+  const cards = document.getElementById("cards");
+  if (!state.drones.length) {
+    cards.innerHTML = '<div class="empty">No drone positions yet. Is the simulation running?</div>';
+  } else {
+    cards.innerHTML = state.drones.map(d => {
+      const stale = d.age > 3, flying = !stale && d.agl > 1.5;
+      const st = stale ? `<span class="state stale">no data ${fmt(d.age, 0)} s</span>`
+               : `<span class="state ${flying ? "fly" : ""}">${flying ? "flying" : "on ground"}</span>`;
+      return `<div class="card" style="--c:${COLORS[d.id] || "#fff"}">
+        <div class="top"><span><span class="name">Drone ${d.id}</span> <span class="role">${esc(d.role)}</span></span>${st}</div>
+        <div class="kv">
+          <span>East / North</span><b>${fmt(d.east)} m / ${fmt(d.north)} m</b>
+          <span>Lat / Lon</span><b>${fmt(d.lat, 6)}° / ${fmt(d.lon, 6)}°</b>
+          <span>Altitude</span><b>${fmt(d.alt_amsl)} m AMSL · ${fmt(d.agl)} m above ground</b>
+          <span>Speed</span><b>${fmt(d.speed)} m/s · climb ${fmt(d.vspeed)} m/s</b>
+          <span>Heading</span><b>${d.heading == null ? "–" : fmt(d.heading, 0) + "°"}</b>
+        </div></div>`;
+    }).join("");
+  }
+  const tg = document.getElementById("targets");
+  if (state.targets.length) {
+    tg.className = "";
+    tg.innerHTML = `<table><tr><th>Target</th><th>Status</th><th>East / North</th><th>Lat / Lon</th></tr>${
+      state.targets.map(t => `<tr><td>${esc(t.id)}</td><td><span class="status s-${esc(t.status)}">${esc(t.status)}</span></td>
+        <td>${fmt(t.east)} / ${fmt(t.north)} m</td><td>${fmt(t.lat, 6)}° / ${fmt(t.lon, 6)}°</td></tr>`).join("")}</table>`;
+  }
+  const evs = state.events, key = evs.length ? evs[evs.length - 1].t + evs.length : "";
+  if (evs.length && key !== lastEventKey) {
+    lastEventKey = key;
+    const box = document.getElementById("events"); box.className = "";
+    box.innerHTML = evs.slice().reverse().map(e =>
+      `<div><span class="t">${hhmmss(e.t)}</span><span class="${e.kind}">${esc(e.text)}</span></div>`).join("");
+  }
+  renderConfirms();
+  // Key moments: queue new ones, reveal them slowly (see MOMENT_MS).
+  for (const m of state.moments || [])
+    if (!shownTs.includes(m.t) && !queuedTs.includes(m.t)) queuedTs.push(m.t);
+  revealMoments();
+  document.getElementById("dot-gz").classList.toggle("on", !!state.sources.gazebo);
+  document.getElementById("dot-ros").classList.toggle("on", !!state.sources.ros);
+  document.getElementById("clock").textContent = hhmmss(state.t);
+  document.getElementById("run").textContent = `run #${state.run_id}`;
+  draw();
+}
+
+function photoTag(f, title, thermal) {
+  return `<a href="/photo?f=${encodeURIComponent(f)}" target="_blank">
+    <img class="${thermal ? "thermal" : ""}" src="/photo?f=${encodeURIComponent(f)}&zoom=1" alt="${esc(title)}"
+         style="${thermal ? "image-rendering: pixelated" : ""}"></a>`;
+}
+
+function renderConfirms() {
+  const cs = state.confirmations || [], key = JSON.stringify(cs);
+  if (key === confirmsKey) return;
+  confirmsKey = key;
+  const box = document.getElementById("confirms");
+  if (!cs.length) { box.className = "empty"; box.textContent = "the confirmation drone has not reached anyone yet…"; return; }
+  box.className = "";
+  const yolo = y => y === undefined || y === null ? "" :
+      `<div class="yolo ${y > 0 ? "hit" : ""}">${y > 0 ? `YOLO person ${y.toFixed(2)}` : "YOLO: no person"}</div>`;
+  const slot = (f, title, cls, thermal, y) => `<div class="moment ${cls}">
+      ${f ? photoTag(f, title, thermal) : `<div class="ph">waiting…</div>`}<div class="mt">${title}</div>${yolo(y)}</div>`;
+  box.innerHTML = cs.slice().reverse().map(c => `<div class="confirm-row">
+      <div class="ch">${esc(c.id)} · <span class="status s-${esc(c.status)}">${esc(c.status)}</span>
+        <span class="ms">${esc(c.where || "")}</span></div>
+      <div class="moments">
+        ${slot(c.thermal, "Thermal", "confirm", true)}
+        ${slot(c.above, "RGB from above", "closeup", false, c.yolo_above)}
+        ${slot(c.face, "RGB face to face", "closeup", false, c.yolo_face)}
+      </div></div>`).join("");
+}
+
+function revealMoments() {
+  if (revealTimer || !queuedTs.length) return;
+  const wait = Math.max(0, lastReveal + MOMENT_MS - Date.now());
+  revealTimer = setTimeout(() => {
+    revealTimer = null;
+    const ms = (state && state.moments) || [], t = queuedTs.shift(), m = ms.find(x => x.t === t);
+    if (m) { shownTs.push(t); lastReveal = Date.now(); drawMoments(m); }
+    revealMoments();
+  }, wait);
+}
+
+function drawMoments(fresh) {
+  const ms = (state.moments || []).filter(m => shownTs.includes(m.t));
+  const box = document.getElementById("moments");
+  if (!ms.length) { box.className = "empty"; box.textContent = "waiting for a search drone to detect body heat…"; return; }
+  box.className = "moments";
+  box.innerHTML = ms.slice().reverse().slice(0, 3).map(m => `
+    <div class="moment ${m.kind} ${m.kind === "closeup" ? "" : "thermal"} ${m === fresh ? "fresh" : ""}">
+      ${m.photo ? `<a href="/photo?f=${encodeURIComponent(m.photo)}" target="_blank">
+        <img src="/photo?f=${encodeURIComponent(m.photo)}&zoom=1&t=${m.t}" alt="${esc(m.title)}"></a>` : ""}
+      <div class="mt">${esc(m.title)}</div><div class="ms">${hhmmss(m.t)} · ${esc(m.text)}</div></div>`).join("");
+  const b = document.getElementById("banner");
+  b.textContent = fresh.kind === "detection" ? `🔥 ${fresh.title}: ${fresh.text}` :
+                  fresh.kind === "confirm" ? `✔ Person confirmed by drone 3: ${fresh.text}` : `📷 ${fresh.title}`;
+  b.className = fresh.kind === "detection" ? "" : "ok"; b.style.display = "block";
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.style.display = "none"; }, MOMENT_MS);
+}
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onopen = () => document.getElementById("dot-link").classList.add("on");
+  es.onerror = () => document.getElementById("dot-link").classList.remove("on");
+  es.onmessage = ev => {
+    const s = JSON.parse(ev.data);
+    if (runId !== null && s.run_id !== runId) { trails = {}; lastEventKey = ""; momentsKey = ""; confirmsKey = "";
+      shownTs = []; queuedTs = []; clearTimeout(revealTimer); revealTimer = null;
+      document.getElementById("moments").className = "empty";
+      document.getElementById("moments").textContent = "waiting for a search drone to detect body heat…"; }   // new run: clear
+    runId = s.run_id;
+    if (s.trails) { trails = {}; for (const [d, pts] of Object.entries(s.trails)) trails[d] = pts; }
+    if (s.geo) geo = s.geo;
+    if (s.trail_tail) for (const [d, p] of Object.entries(s.trail_tail)) {
+      const t = trails[d] || (trails[d] = []), last = t[t.length - 1];
+      if (!last || last[0] !== p[0] || last[1] !== p[1]) t.push(p);
+    }
+    state = s; render();
+  };
+}
+
+canvas.addEventListener("mousemove", ev => {
+  const r = canvas.getBoundingClientRect(), [e, n] = toWorld(ev.clientX - r.left, ev.clientY - r.top);
+  let txt = `E ${e.toFixed(1)} m  N ${n.toFixed(1)} m`;
+  if (geo) txt += `  ·  ${(geo.lat0 + n / geo.m_per_deg_lat).toFixed(6)}°, ${(geo.lon0 + e / geo.m_per_deg_lon).toFixed(6)}°`;
+  document.getElementById("cursor").textContent = txt;
+});
+document.getElementById("zoom").onclick = ev => {
+  view = view === 250 ? 130 : 250;
+  ev.target.textContent = view === 250 ? "Zoom: search area" : "Zoom: whole terrain"; draw();
+};
+document.getElementById("clear").onclick = () => { trails = {}; draw(); };
+terrain.onload = draw;
+window.addEventListener("resize", resize);
+resize(); connect();
+</script>
+</body>
+</html>

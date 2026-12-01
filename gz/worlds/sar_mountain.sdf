@@ -62,58 +62,101 @@
     </include>
 
     <!-- Missing-person target (warm body for thermal detection).
-         Random placement in the west search half (drone 0's region), >80 m from the
-         takeoff pad. z = terrain height there, since the model origin is at the feet.
-         (Earlier test spot next to the pad: -47 -20 28.51.) -->
+         Placed in the west search half (drone 0's region), inside a 120 m search radius
+         (short ~5 min mission) and >80 m from the takeoff pad. z = terrain height there,
+         since the model origin is at the feet.
+         (Earlier spots: -95.8 -200.3 21.61 for the 250 m search; test spot next to the
+         pad: -47 -20 28.51.) -->
     <include>
       <uri>model://sar_person</uri>
       <name>missing_person_1</name>
-      <pose>-95.8 -200.3 21.61 0 0 0</pose>
+      <pose>-70.0 70.0 59.81 0 0 0</pose>
     </include>
 
-    <!-- Second target: random placement in the east search half (drone 1's region),
-         >80 m from drone 1's takeoff pad (46,6). -->
+    <!-- Second target: east search half (drone 1's region), inside the 120 m radius and
+         >80 m from drone 1's takeoff pad (62,22). (250 m search spot: 158.1 69.1 27.72.)
+         Disabled for the one-person scenario; remove the comment markers to bring it back.
     <include>
       <uri>model://sar_person</uri>
       <name>missing_person_2</name>
-      <pose>158.1 69.1 27.72 0 0 0</pose>
+      <pose>40.0 -85.0 50.15 0 0 0</pose>
     </include>
+    -->
 
-    <!-- Landing pad for the confirmation drone (PX4 instance 3), near the area centre.
-         The drone tipped over when spawned directly on the terrain here, so it gets a flat
-         3 x 3 m platform. Top surface at z = 29.40 (just above the highest terrain under it,
-         29.32); the 1 m thick box is sunk into the ground. Spawn the drone at 4,12,29.7. -->
-    <model name="confirm_pad">
+
+    <!-- Launch site: all four drones take off from and land on 3 x 3 m pads in a square
+         around the area centre, 8 m apart (the ground here slopes ~10 m across 16 m, so each pad
+         is levelled on its own). Each pad's top is 0.25 m above the highest terrain under it and
+         the box is sunk into the slope. start_drones.sh spawns each drone 0.3 m above its pad.
+         (Earlier layout: drone 0 on the terrain at -55,-20, drone 1 at 62,22, drone 2 on a pad
+         at 3,-13, drone 3 on a pad at 4,12.) -->
+    <!-- Pad 0: search drone, west half. Terrain under it 21.32..23.63, top 23.88, spawn -4,-4,24.18. -->
+    <model name="launch_pad_0">
       <static>true</static>
-      <pose>4 12 28.90 0 0 0</pose>
+      <pose>-4 -4 22.35 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>3 3 1</size></box></geometry>
+          <geometry><box><size>3 3 3.06</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>3 3 1</size></box></geometry>
+          <geometry><box><size>3 3 3.06</size></box></geometry>
           <material>
-            <ambient>0.9 0.45 0.1 1</ambient>
-            <diffuse>0.9 0.45 0.1 1</diffuse>
+            <ambient>0.30 0.60 1.00 1</ambient>
+            <diffuse>0.30 0.60 1.00 1</diffuse>
           </material>
         </visual>
       </link>
     </model>
 
-    <!-- Landing pad for the backup drone (PX4 instance 2). Top surface at z = 24.40 (terrain
-         under it 23.88..24.31). Spawn the drone at 3,-13,24.7. -->
-    <model name="backup_pad">
+    <!-- Pad 1: search drone, east half. Terrain under it 24.66..25.90, top 26.15, spawn 4,-4,26.45. -->
+    <model name="launch_pad_1">
       <static>true</static>
-      <pose>3 -13 23.90 0 0 0</pose>
+      <pose>4 -4 25.155 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>3 3 1</size></box></geometry>
+          <geometry><box><size>3 3 1.99</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>3 3 1</size></box></geometry>
+          <geometry><box><size>3 3 1.99</size></box></geometry>
           <material>
-            <ambient>0.2 0.4 0.9 1</ambient>
-            <diffuse>0.2 0.4 0.9 1</diffuse>
+            <ambient>1.00 0.36 0.36 1</ambient>
+            <diffuse>1.00 0.36 0.36 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Pad 2: backup drone. Terrain under it 25.81..28.00, top 28.25, spawn -4,4,28.55. -->
+    <model name="launch_pad_2">
+      <static>true</static>
+      <pose>-4 4 26.78 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>3 3 2.94</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>3 3 2.94</size></box></geometry>
+          <material>
+            <ambient>0.24 0.81 0.48 1</ambient>
+            <diffuse>0.24 0.81 0.48 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Pad 3: confirmation drone. Terrain under it 27.22..28.82, top 29.07, spawn 4,4,29.37. -->
+    <model name="launch_pad_3">
+      <static>true</static>
+      <pose>4 4 27.895 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>3 3 2.35</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>3 3 2.35</size></box></geometry>
+          <material>
+            <ambient>1.00 0.65 0.24 1</ambient>
+            <diffuse>1.00 0.65 0.24 1</diffuse>
           </material>
         </visual>
       </link>

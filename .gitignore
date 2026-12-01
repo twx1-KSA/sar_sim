@@ -2,6 +2,7 @@
 missions/
 detections/
 logs/
+runs/
 
 # Python
 __pycache__/
@@ -11,3 +12,6 @@ __pycache__/
 .vscode/
 *.swp
 .DS_Store
+yolo_dataset/
+.venv-yolo/
+yolo_model/weights/*.onnx

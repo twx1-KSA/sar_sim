@@ -1,23 +1,30 @@
 # Autonomous Multi-UAV Search and Rescue Simulation
 
-Four simulated PX4 X500 drones search a 250 m-radius mountain area for missing people,
-detect them with thermal cameras, confirm them with a dedicated drone, and replace a failed
-search drone automatically.
+Four simulated PX4 X500 drones take off from one launch site, search a mountain area for a
+missing person, detect body heat with thermal cameras, confirm the find with a dedicated drone
+and an RGB close-up, and replace a search drone whose battery fails, all autonomously.
 
 Built with PX4 SITL, Gazebo Harmonic, ROS 2 Humble and Python, on Ubuntu 22.04.
 
-| Drone | Role | Start position (world x east, y north) |
+| Drone | Role | Launch pad (world x east, y north) |
 |---|---|---|
-| 0 | Search drone, west half | terrain, (-55, -20) |
-| 1 | Search drone, east half | terrain, (62, 22) |
-| 2 | Backup: takes over a failed search drone's remaining area | blue pad, (3, -13) |
-| 3 | Confirmation: flies to each detection and confirms it | orange pad, (4, 12) |
+| 0 | Search drone, west half | blue, (-4, -4) |
+| 1 | Search drone, east half | red, (4, -4) |
+| 2 | Backup: takes over a failed search drone's remaining area | green, (-4, 4) |
+| 3 | Confirmation: flies to each detection and confirms it | orange, (4, 4) |
 
 **What works (tested in simulation):**
-- Terrain-following lawnmower search at 12 m above ground.
-- Thermal person detection that reports the *person's* GPS position (0.3–2.4 m error in tests).
-- Automatic confirmation flights with an RGB close-up.
-- Backup takeover after a search drone fails (failsafe landing or lost link).
+- One command starts everything; both search drones take off together (`run_mission.sh`).
+- Terrain-following lawnmower search, 20 m above ground at 10 m/s (about 5 minutes for a
+  120 m-radius area).
+- Thermal person detection that reports the *person's* GPS position (0.5–2.4 m error in tests).
+- Automatic confirmation flight with an RGB close-up; people found while drone 3 is flying are
+  added to its current trip.
+- The search stops when the expected number of people is found: all drones fly home and land.
+- Backup takeover after a search drone fails (battery failsafe, failsafe landing or lost link),
+  resuming from the last waypoint the failed drone reached.
+- Live web dashboard: positions of all drones, key moments with the thermal detection and the RGB
+  close-up, events; can be recorded to video.
 
 ---
 
@@ -197,9 +204,14 @@ sudo apt install -y ros-humble-ros-gzharmonic
 ### Step 6: Python packages for the project
 
 ```bash
-sudo apt install -y python3-numpy python3-pil
+sudo apt install -y python3-numpy python3-pil python3-matplotlib
 pip3 install --user pymavlink
+# Optional, for the videos (map video and dashboard recording) when ffmpeg isn't installed:
+pip3 install --user imageio-ffmpeg
 ```
+
+The dashboard recorder also uses Firefox's `geckodriver`, which comes with the Ubuntu Firefox
+snap (`geckodriver --version` to check).
 
 **Check:**
 
@@ -209,6 +221,16 @@ python3 -c "import pymavlink, numpy, PIL; print('python OK, numpy', numpy.__vers
 
 It should print `python OK`. NumPy must be **1.x** (Ubuntu 22.04 ships 1.21). If it prints
 2.x, see [Troubleshooting](#5-troubleshooting).
+
+**YOLO person check (recommended):** the confirmation drone runs the team's YOLOv8n person
+model on its RGB photos. Convert the model to ONNX once (about 1 GB of downloads, into a
+separate environment `~/sar_sim/.venv-yolo`, so ROS's Python is not touched):
+
+```bash
+~/sar_sim/yolo_model/export_onnx.sh      # weights/best.pt -> weights/best.onnx, + onnxruntime
+```
+
+Without it the coordinator logs `RGB person check off` and confirms on the thermal camera alone.
 
 ### Step 7: Get this project and link it into PX4
 
@@ -259,8 +281,8 @@ GUI=1 ~/sar_sim/start_drones.sh 0
 ```
 
 A Gazebo window opens with the mountain terrain. The script prints a line like
-`drone 0: [-54.99 -20.00 29.89] [-0.005 0.036 -0.000]`: the drone stands on the
-terrain, nearly level.
+`drone 0: [-4.00 -4.00 23.87] [-0.000 0.000 -0.000]`: the drone stands level on its blue
+launch pad.
 
 In a **second terminal**:
 
@@ -302,37 +324,96 @@ The installation is complete. Continue with [Run the simulation](#2-run-the-simu
 
 ## 2. Run the simulation
 
-Every command below runs in its own terminal. Wait for each one to finish starting before
-running the next.
-
-### Full scenario: 4 drones
+### The whole mission with one command
 
 ```bash
-# Terminal 1: Gazebo + 4 PX4 drones (add GUI=1 in front to see the Gazebo window)
+~/sar_sim/run_mission.sh                    # search; stop and fly home when 1 person is found
+~/sar_sim/run_mission.sh --battery-fail     # + search drone 0's battery fails mid-search
+~/sar_sim/run_mission.sh --people 0         # search the whole area, whatever is found
+GUI=1 ~/sar_sim/run_mission.sh              # also open the Gazebo window (slower in a VM)
+```
+
+Then open the **live dashboard** at http://localhost:8080 (Firefox).
+
+`run_mission.sh` moves the previous run's logs and photos to `~/sar_sim/runs/<date_time>/`,
+then starts, in order: the dashboard, Gazebo with the 4 PX4 drones, the camera bridge and
+4 thermal detectors, the coordinator, and finally **both search drones at the same time**. It
+prints the key events and returns when the confirmation drone is home. The simulation keeps
+running until `~/sar_sim/stop_all.sh` (or Ctrl+C in the launcher).
+
+What you should see (search with `--battery-fail`):
+
+1. Drones 0 and 1 take off together from the launch site and sweep the west and east halves.
+2. At mission item 6, drone 0's battery drains; PX4 reports `Low battery`, its failsafe holds
+   and lands the drone where it is.
+3. The coordinator prints `FLEET search_drone_failed` and `FLEET takeover_started`: drone 2 flies
+   to the last waypoint drone 0 reached and continues its sweeps.
+4. A search drone detects body heat: `NEW detection D2-001 ...`, `T1 UNCONFIRMED`. The dashboard
+   shows the thermal snapshot under **Key moments**.
+5. With `--people 1` (default) the search stops: `FLEET search_recalled`; the search drones fly
+   home and land on their pads.
+6. Drone 3 flies to the person, descends to 10 m and hovers: `T1 CONFIRMED`, and its RGB
+   close-up appears on the dashboard. It flies back and lands.
+
+The 120 m search takes about 5 minutes of flying (each search drone flies ~0.9 km); in a VM,
+which runs the simulation at about 0.3x real time, a full run takes 15–20 minutes.
+
+**Success** means: the person is detected by a search drone, confirmed by drone 3 within a few
+metres of the true position, and every drone except a failed one is back on its pad.
+
+### Live dashboard and videos
+
+```bash
+python3 ~/sar_sim/dashboard/sar_dashboard.py           # started by run_mission.sh; port 8080
+python3 ~/sar_sim/tools/record_dashboard.py --speed 4  # record the dashboard (headless Firefox), Ctrl+C to stop
+python3 ~/sar_sim/tools/make_mission_video.py --agl 20 --radius 120 --photos ~/sar_sim/detections \
+    --out ~/sar_sim/missions/mission.mp4               # top-down map video of the latest run, with photos
+```
+
+The dashboard shows the terrain map with every drone's position, heading and flight path;
+each drone's live coordinates (east/north, latitude/longitude, altitude, speed); the
+**confirmation photos** for each person (drone 3's thermal frame, the RGB photo from above and the
+RGB face-to-face photo, each with its YOLO result); the **key moments** (heat detections,
+confirmation, RGB photos), shown one at a time for at least 8 s each; targets; and the event
+log. A new simulation run clears the old flight paths automatically.
+
+### Confirmation drone and YOLO
+
+For each target, drone 3 descends to 10 m above it and hovers (down-camera RGB photo), then
+drops to 3 m above the ground 7 m beside the person, turns to face them and holds 6 s
+(front-camera RGB photo), then climbs back. Both photos go through the team's YOLOv8n person
+model (`yolo_model/`, 800 simulator images, precision 99.9 %, recall 100 %, mAP50-95 79.9 %);
+the saved `*_yolo.png` photos show the box and confidence. A target is **confirmed** when drone
+3's thermal camera sees it and YOLO finds a person in one of the photos; thermal without a YOLO
+person ends as **thermal_only**. Coordinator parameters: `face_dist_m`, `face_agl`,
+`face_hold_s`, `face_bearing_deg` (-1 = automatic side), `yolo_check`, `yolo_conf` (0.35),
+`yolo_model`. The model was trained on simulator images only and does not generalise well to
+real photos.
+
+### Manual start (one terminal per step)
+
+```bash
+# Terminal 1: Gazebo + 4 PX4 drones on the launch site (add GUI=1 in front for the Gazebo window)
 ~/sar_sim/start_drones.sh
 
 # Terminal 2: camera bridge + one thermal detector per drone
 ros2 launch ~/sar_sim/ros2/sar_bringup.launch.py drones:=0,1,2,3
 
-# Terminal 3: coordinator (confirmation drone + backup drone + fleet monitoring)
-cd ~/sar_sim/ros2 && python3 sar_coordinator.py
+# Terminal 3: coordinator; stop the search when 1 person is found
+cd ~/sar_sim/ros2 && python3 sar_coordinator.py --ros-args -p search_agl:=20.0 \
+    -p search_speed:=10.0 -p transit_agl:=35.0 -p speed:=10.0 -p loiter_s:=10.0 -p stop_after_targets:=1
 
-# Terminal 4: search drone 0, west half
-cd ~/sar_sim/ros2 && python3 sar_mission.py --drone 0 --region west
+# Terminal 4 (optional): battery failure of drone 0 at mission item 6
+~/sar_sim/scenario_battery_fail.sh 0 6
 
-# Terminal 5: search drone 1, east half
-cd ~/sar_sim/ros2 && python3 sar_mission.py --drone 1 --region east
+# Terminal 5: both search drones
+cd ~/sar_sim/ros2
+python3 sar_mission.py --drone 0 --region west --radius 120 --agl 20 --spacing 36 --speed 10 &
+python3 sar_mission.py --drone 1 --region east --radius 120 --agl 20 --spacing 36 --speed 10
 ```
 
-What you should see:
-
-1. Drones 0 and 1 take off and fly north-south sweeps over their halves.
-2. When a search drone flies near a hidden person, Terminal 2 prints `NEW detection D0-001 ...`.
-3. Terminal 3 prints `T1 UNCONFIRMED`, then launches drone 3.
-4. Drone 3 flies there and hovers. Terminal 3 prints `T1 CONFIRMED` and saves a close-up.
-5. The search drones finish and land on their pads.
-
-A full run took about 30–45 minutes in a 4-core VM; it gets faster with more CPU cores in the VM.
+Without the extra options, `sar_mission.py` and the coordinator use the original 250 m search
+at 12 m above ground and 5 m/s (about 17 minutes of flying per drone).
 
 Watch the results live:
 
@@ -346,15 +427,19 @@ Stop everything: `~/sar_sim/stop_all.sh`
 
 ### Test the backup drone
 
-While the full scenario runs, simulate a failure of search drone 0 by forcing an emergency
-landing (as a PX4 failsafe would):
+`run_mission.sh --battery-fail` (or `scenario_battery_fail.sh DRONE ITEM`) makes PX4's simulated
+battery of one search drone drain to empty when it reaches the given mission item; PX4's real
+low-battery failsafe then lands it. The script resets the battery parameters to PX4's defaults
+and saves them when the drone has landed (PX4 SITL keeps parameters between runs).
+
+A quicker manual test: force an emergency landing, as a PX4 failsafe would:
 
 ```bash
 ~/PX4-Autopilot/build/px4_sitl_default/bin/px4-commander --instance 0 mode auto:land
 ```
 
-Within a few seconds Terminal 3 prints `FLEET search_drone_failed` and `FLEET takeover_started`.
-Drone 2 then takes off and finishes drone 0's remaining sweeps.
+Within a few seconds the coordinator prints `FLEET search_drone_failed` and
+`FLEET takeover_started`. Drone 2 then takes off and finishes drone 0's remaining sweeps.
 
 Do **not** simulate a failure by killing a PX4 process. The drone's motors keep spinning, it
 tumbles, and Gazebo crashes.
@@ -374,9 +459,10 @@ python3 sar_mission.py --help                   # all options (height, spacing, 
 
 | Folder | Contents |
 |---|---|
-| `~/sar_sim/missions/` | search plan maps (`plan_*.png`), waypoints (`plan_*.csv`), flight logs (`flight_*.csv`) |
-| `~/sar_sim/detections/` | thermal image for each detection, RGB close-up for each confirmed target |
-| `~/sar_sim/logs/` | PX4 console log per drone |
+| `~/sar_sim/missions/` | search plan maps (`plan_*.png`), waypoints (`plan_*.csv`), flight logs (`flight_*.csv`), videos |
+| `~/sar_sim/detections/` | thermal image for each detection (`det_*.png`), RGB close-up for each confirmed target (`closeup_*.png`) |
+| `~/sar_sim/logs/` | logs of the current run: PX4 per drone, coordinator, detectors, missions, `positions.csv` (all drones) |
+| `~/sar_sim/runs/` | earlier runs' logs and photos, moved here by `run_mission.sh` |
 
 ---
 
@@ -396,9 +482,11 @@ ros_gz_bridge ──► ROS 2 topics       PX4 SITL x4 (flight control)
 ```
 
 **World.** `gz/worlds/sar_mountain.sdf` holds a 500 × 500 m heightmap terrain up to 90 m high,
-GPS origin 24.7136 N, 46.6753 E, 600 m AMSL. It contains two hidden people (warm thermal
-models) and landing platforms for drones 2 and 3. The world lists all Gazebo systems PX4
-needs itself, because declaring any plugin in a world makes Gazebo ignore PX4's `server.config`.
+GPS origin 24.7136 N, 46.6753 E, 600 m AMSL. It contains one hidden person (a warm thermal
+model, 99 m from the launch site; a second one is commented out) and the launch site: four
+3 × 3 m pads 8 m apart around the centre, each levelled on the slope. The world lists all
+Gazebo systems PX4 needs itself, because declaring any plugin in a world makes Gazebo ignore
+PX4's `server.config`.
 
 **Drone.** `gz/models/x500_dual_cam` is the PX4 X500 with three cameras:
 - front RGB: 1280×960,
@@ -406,11 +494,14 @@ needs itself, because declaring any plugin in a world makes Gazebo ignore PX4's 
 - downward thermal: 320×240, 0.01 K per count.
 
 **Search (`ros2/sar_mission.py`).**
-- Plans north-south sweep lines 22 m apart over one half of the circle.
-- Sets every waypoint to terrain height plus 12 m, using the terrain heightmap.
+- Plans north-south sweep lines over one half of the circle (36 m apart at 20 m above ground,
+  where the thermal camera sees about 47 m wide; 22 m apart at the default 12 m).
+- Sets every waypoint to terrain height plus the search height, using the terrain heightmap.
 - Shapes the altitude profile so the drone never has to climb or descend faster than 80% of
   PX4's limits.
-- Uploads the plan as a normal PX4 mission over its own MAVLink link and logs clearance.
+- Uploads the plan as a normal PX4 mission over its own MAVLink link, arms and starts it from
+  item 0 (PX4 SITL keeps the last mission, and would otherwise treat an identical, already
+  flown plan as finished), and logs the clearance above ground.
 
 **Detection (`ros2/thermal_detector.py`).**
 1. Finds pixels above 300 K and groups them into blobs.
@@ -419,13 +510,25 @@ needs itself, because declaring any plugin in a world makes Gazebo ignore PX4's 
 3. Reports a detection once the person is seen in 3 frames.
 
 **Coordinator (`ros2/sar_coordinator.py`).**
-- **Targets:** merges sightings within 10 m into one target (T1, T2, ...).
-- **Confirmation:** flies drone 3 to each target at 25 m above ground, descends to 10 m and
-  hovers 20 s. The target is confirmed when drone 3's own detector sees it, and an RGB
-  close-up is saved.
+- **Targets:** merges sightings within 10 m into one target (T1, T2, ...). Sightings from a
+  search drone that has failed are ignored: during its failsafe descent it is low, tilted and
+  braking, and its sightings were projected 15–45 m away from the person.
+- **Confirmation:** launches drone 3 about a second after a new target appears. It flies at
+  `transit_agl` (35 m) above ground, descends to 10 m and hovers `loiter_s`. The target is
+  confirmed when drone 3's own detector sees it, and an RGB close-up is saved. If another person
+  is found while drone 3 is flying, its route is re-planned in the air to include them.
+- **Stop when found:** with `stop_after_targets` = N, the N-th target ends the search: every
+  searching drone, and the backup, gets a terrain-following route home and lands on its pad.
 - **Backup:** watches drones 0 and 1. If one stops sending heartbeats for 5 s of simulation
-  time, leaves mission mode (failsafe) or disarms early, drone 2 resumes its plan from the last
-  waypoint it reached.
+  time, leaves mission mode (failsafe) or disarms early, drone 2 takes off immediately and
+  resumes the plan from the last waypoint the failed drone reached. It transits at
+  `backup_transit_agl` (28 m), between the search (20 m) and confirmation (35 m) heights, and
+  may climb at up to `backup_climb_deg` (30°) while flying, so it leaves the pad sooner.
+
+**Dashboard (`dashboard/sar_dashboard.py`).** Subscribes to Gazebo's pose stream (gz-transport
+Python bindings) and to `/sar/fleet`, `/sar/targets` and `/sar/detections`, and serves a web page
+that updates 5 times a second (Server-Sent Events). `--record FILE` writes every drone's
+position to CSV for the map video.
 
 **MAVLink ports per drone N** (PX4 instance N, system ID N+1):
 
@@ -444,8 +547,16 @@ needs itself, because declaring any plugin in a world makes Gazebo ignore PX4's 
 sar_sim/
 ├── README.md
 ├── install.sh              link world + models into PX4 (run once per PX4 checkout)
-├── start_drones.sh         start Gazebo + PX4 drones on their pads
+├── run_mission.sh          the whole mission with one command (+ --battery-fail)
+├── start_drones.sh         start Gazebo + PX4 drones on the launch site
+├── scenario_battery_fail.sh  make a search drone's battery fail at a given mission item
 ├── stop_all.sh             stop everything
+├── dashboard/
+│   ├── sar_dashboard.py    live dashboard server (http://localhost:8080)
+│   └── index.html          dashboard page
+├── tools/
+│   ├── record_dashboard.py record the dashboard to MP4 (headless Firefox)
+│   └── make_mission_video.py  top-down map video of a run, with the detection photos
 ├── gz/
 │   ├── worlds/sar_mountain.sdf
 │   └── models/
@@ -479,6 +590,10 @@ sar_sim/
 | Copy/paste between Windows and the VM doesn't work | `sudo apt install -y open-vm-tools-desktop` and reboot the VM. |
 | `gz sim` keeps running after `Ctrl+C` | `~/sar_sim/stop_all.sh` (it force-stops stuck processes). |
 | Arming refused: `No connection to the GCS` | Normal without QGroundControl. The SAR scripts identify themselves as a GCS. |
+| A drone arms and immediately reports `Mission finished, landed` | PX4 SITL kept the previous, identical mission as finished. Fixed in `sar_mission.py` (starts from item 0); for your own scripts send `MAV_CMD_MISSION_START` after arming. |
+| `Low battery` / failsafe right after takeoff | A battery-failure run was interrupted and PX4 kept the failure parameters. Run `~/PX4-Autopilot/build/px4_sitl_default/bin/px4-param --instance 0 reset SIM_BAT_MIN_PCT SIM_BAT_DRAIN COM_LOW_BAT_ACT` and `... --instance 0 save`. |
+| Screen recordings are black | Ubuntu's Wayland session blocks screen capture. Record the dashboard with `tools/record_dashboard.py` (headless Firefox), or use GNOME's recorder (Ctrl+Alt+Shift+R). |
+| Dashboard: `Address already in use` | A dashboard is already running: `~/sar_sim/stop_all.sh`, or start it with `--port 8081`. |
 
 ---
 
@@ -489,10 +604,14 @@ sar_sim/
 - **Slow flying:** the drones average about 3 m/s instead of the planned 5 m/s, because PX4 slows
   at every terrain-following waypoint. After peaks they stay high, because PX4's descent limit
   is 1.5 m/s.
-- **Separation by route only:** drones are kept apart by their routes and transit heights.
-  There is no active collision avoidance.
-- **No battery:** battery is not modeled. PX4's default return-to-home height has not been
-  checked against the highest peaks.
+- **Separation by route only:** drones are kept apart by their routes and transit heights
+  (search 20 m, backup 28 m, confirmation 35 m). There is no active collision avoidance; at the
+  shared launch site, drones taking off and landing can pass within about 6–8 m sideways.
+- **Battery:** PX4's simulated battery is used only for the failure scenario. PX4's built-in
+  return-to-home flies straight at 30 m above home, which is not safe over these peaks, so
+  recalled drones use the coordinator's terrain-following route instead.
+- **Detection position from a tilted drone:** sightings during hard manoeuvres are projected
+  inaccurately; the coordinator ignores failed drones, but not other manoeuvres yet.
 - **No QGroundControl alerts:** detections and targets go to ROS 2 topics only. QGroundControl
   does not show them yet.
 
