@@ -176,7 +176,7 @@ def build():
     rest = W - 2 * M - 18 - 2 * 6 - sum(widths)
     xs = M + 9
     for key, w_, lab in [("plan", widths[0], "Search plan"),
-                         ("map", widths[1], "Full run: failure, takeover, person found (star)"),
+                         ("map", widths[1], "Full run: search, person found (star), confirmed"),
                          ("cameras", rest, "4 drones × 4 live ROS 2 camera feeds")]:
         photo(c, key, xs, top - rh + 8, w_, ph, label=lab)
         xs += w_ + 6

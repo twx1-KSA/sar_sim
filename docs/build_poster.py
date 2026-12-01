@@ -29,8 +29,8 @@ INSTRUCTOR = "Yazan Hussain"
 TEAM = "Team: " + ", ".join(TEAM_MEMBERS) + "  ·  Instructor: " + INSTRUCTOR
 REPO_URL = "https://github.com/twx1-KSA/sar_sim"
 # YOLO confidence on the poster's RGB photos (from the coordinator log of the run they come from)
-YOLO_CONF = {"above": 0.88, "face": 0.93}
-VIDEO_URL = "https://github.com/twx1-KSA/sar_sim/releases/tag/v1.0"   # release with the demo video
+YOLO_CONF = {"above": 0.88, "face": 0.92}
+VIDEO_URL = "https://youtu.be/S5LVrBllNOo"   # demo video (YouTube, unlisted)
 LOGO = os.environ.get("POSTER_LOGO", os.path.join(HERE, "poster_images", "tuwaiq_logo.png"))
 IMG = os.path.join(HERE, "deck_images")
 PHOTOS = {
@@ -224,8 +224,8 @@ def build():
     mw = 268
     card(c, M, top - r2h, mw, r2h)
     image(c, PHOTOS["map"], M + 6, top - r2h + 22, mw - 12, r2h - 28)
-    para(c, "Replay of a full run: search lines, battery failure of drone 0, takeover by drone 2, "
-            "detection and confirmation of the person (star).", M + 8, top - r2h + 19, mw - 16, small)
+    para(c, "Replay of the demo run: both search drones sweep, drone 0 detects the person (star), "
+            "drone 3 confirms with thermal + YOLO, all drones land.", M + 8, top - r2h + 19, mw - 16, small)
 
     fx = M + mw + GAP
     fw = W - M - fx

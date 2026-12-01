@@ -551,8 +551,9 @@ bullets(s, 5.6, 4.15, 7.2, 2.7, [
     "Recalled drones landed within 10 cm of their takeoff point.",
 ], 14, gap=6)
 footer(s, n)
-notes(s, "Numbers from our logged runs. The map is the replay of a run with a failure: the failed drone stops, "
-         "drone 2 continues its lines, the star marks the confirmed person.")
+notes(s, "Numbers from our logged runs. The map is the replay of the demo run: both search drones sweep, drone 0 "
+         "detects the person (star), drone 3 confirms with thermal + YOLO and every drone lands on its pad. In the "
+         "failure runs the backup took over the failed drone's lines and the person was still found.")
 
 # ================================================================== 14 · dashboard
 s = new()

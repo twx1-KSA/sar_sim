@@ -2,7 +2,10 @@
 
 Four simulated PX4 X500 drones take off from one launch site, search a mountain area for a
 missing person, detect body heat with thermal cameras, confirm the find with a dedicated drone
-and an RGB close-up, and replace a search drone whose battery fails, all autonomously.
+(a thermal photo plus RGB photos from above and face to face, checked by the team's YOLOv8n person
+model), and replace a search drone whose battery fails, all autonomously.
+
+**Demo video:** https://youtu.be/S5LVrBllNOo  ·  **Poster and presentation:** [`docs/`](docs/)
 
 Built with PX4 SITL, Gazebo Harmonic, ROS 2 Humble and Python, on Ubuntu 22.04.
 

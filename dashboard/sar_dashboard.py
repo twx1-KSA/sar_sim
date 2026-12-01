@@ -64,7 +64,11 @@ class State:
         with self.lock:
             # Positions resuming after a gap means Gazebo was restarted: a new run. Start clean so
             # the map shows only this run's flight lines, targets and events.
-            if self.last_pose and now - self.last_pose > 5.0:
+            # A pause alone is not enough: Gazebo stalls for seconds in a VM. A restart respawns the
+            # drones on their pads, so the drone also has to jump (> 20 m) from where it was.
+            prev_pos = self.drones.get(d)
+            jumped = prev_pos is not None and math.hypot(prev_pos["east"] - x, prev_pos["north"] - y) > 20.0
+            if self.last_pose and now - self.last_pose > 5.0 and jumped:
                 self.run_id += 1
                 self.drones.clear()
                 self.trails.clear()
